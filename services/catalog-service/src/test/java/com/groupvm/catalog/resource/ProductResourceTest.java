@@ -2,6 +2,7 @@ package com.groupvm.catalog.resource;
 
 import com.groupvm.catalog.application.ProductService;
 import com.groupvm.catalog.application.exception.DuplicateSkuException;
+import com.groupvm.catalog.application.exception.ProductNotFoundException;
 import com.groupvm.catalog.domain.Product;
 import com.groupvm.catalog.domain.exception.InvalidTransitionException;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
@@ -49,7 +51,7 @@ class ProductResourceTest {
     @Test
     void createsDraftWithLocationAndAdminResponse() throws Exception {
         Product product = product();
-        when(service.create(any())).thenReturn(product);
+        when(service.create(any(), eq("user"))).thenReturn(product);
         mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON).content(CREATE))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", ADMIN + "/" + product.getId()))
@@ -60,20 +62,20 @@ class ProductResourceTest {
                 .andExpect(jsonPath("$.weightGrams", is(4500)))
                 .andExpect(jsonPath("$.priceHistory").isArray());
         verify(service).create(argThat(command -> command.sku().equals(" CHAIR-01 ")
-                && command.price().compareTo(new BigDecimal("129.90")) == 0));
+                && command.price().compareTo(new BigDecimal("129.90")) == 0), eq("user"));
     }
 
     @Test
     void allowsPaddedSkuAndNameWhenTrimmedValuesFitLimits() throws Exception {
         Product product = product();
-        when(service.create(any())).thenReturn(product);
+        when(service.create(any(), eq("user"))).thenReturn(product);
         String sku = " " + "S".repeat(80) + " ";
         String name = " " + "N".repeat(160) + " ";
         mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON)
                         .content(CREATE.replace(" CHAIR-01 ", sku).replace("Chair", name)))
                 .andExpect(status().isCreated());
         verify(service).create(argThat(command -> command.sku().equals(sku)
-                && command.name().equals(name)));
+                && command.name().equals(name)), eq("user"));
     }
 
     @Test
@@ -95,7 +97,7 @@ class ProductResourceTest {
     @Test
     void patchCanClearDescriptionWithoutReplacingOtherFields() throws Exception {
         Product product = product();
-        when(service.update(eq(product.getId()), any())).thenReturn(product);
+        when(service.update(eq(product.getId()), any(), eq("user"))).thenReturn(product);
         mvc.perform(patch(ADMIN + "/{id}", product.getId())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"description\":null}"))
                 .andExpect(status().isOk());
@@ -104,7 +106,7 @@ class ProductResourceTest {
             assertNull(command.description());
             assertNull(command.name());
             return true;
-        }));
+        }), eq("user"));
     }
 
     @Test
@@ -143,8 +145,8 @@ class ProductResourceTest {
         String escapedNul = "\\" + "u0000";
         Product product = product();
         UUID id = product.getId();
-        when(service.create(any())).thenReturn(product);
-        when(service.update(eq(id), any())).thenReturn(product);
+        when(service.create(any(), eq("user"))).thenReturn(product);
+        when(service.update(eq(id), any(), eq("user"))).thenReturn(product);
 
         for (String field : List.of("sku", "name", "description")) {
             String original = field.equals("sku") ? " CHAIR-01 "
@@ -187,7 +189,7 @@ class ProductResourceTest {
 
     @Test
     void usesSpecificProblemCodesWithoutLeakingDatabaseDetails() throws Exception {
-        when(service.create(any())).thenThrow(new DuplicateSkuException("CHAIR-01"));
+        when(service.create(any(), eq("user"))).thenThrow(new DuplicateSkuException("CHAIR-01"));
         mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON).content(CREATE))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code", is("duplicate_sku")))
                 .andExpect(jsonPath("$.type", is("https://github.com/Ivictors/group-vm/issues/35#problem-duplicate-sku")));
@@ -206,14 +208,14 @@ class ProductResourceTest {
                 .andExpect(jsonPath("$.code", is("concurrent_update")))
                 .andExpect(jsonPath("$.type", is("https://github.com/Ivictors/group-vm/issues/35#problem-concurrent-update")))
                 .andExpect(jsonPath("$.detail", is("The product changed during this request")));
-        when(service.create(any())).thenThrow(new DataIntegrityViolationException("internal SQL",
+        when(service.create(any(), eq("user"))).thenThrow(new DataIntegrityViolationException("internal SQL",
                 new SQLException("duplicate key on uk_products_sku_ci", "23505")));
         mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON).content(CREATE))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code", is("duplicate_sku")))
                 .andExpect(jsonPath("$.detail", is("The SKU is already in use")));
         doThrow(new DataIntegrityViolationException("internal SQL",
-                new SQLException("sensitive SQL detail", "23514"))).when(service).create(any());
+                new SQLException("sensitive SQL detail", "23514"))).when(service).create(any(), eq("user"));
         mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON).content(CREATE))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.detail", is("The request could not be completed")));
@@ -224,6 +226,48 @@ class ProductResourceTest {
         mvc.perform(post("/api/v1/products").contentType(MediaType.APPLICATION_JSON).content(CREATE))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void applicationErrorsCarryTheResponseCorrelationIdWithoutInternalMessages() throws Exception {
+        assertCorrelated(mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sku\":"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse());
+
+        UUID missing = UUID.randomUUID();
+        when(service.get(missing)).thenThrow(new ProductNotFoundException(missing));
+        assertCorrelated(mvc.perform(get(ADMIN + "/{id}", missing))
+                .andExpect(status().isNotFound()).andReturn().getResponse());
+
+        when(service.create(any(), eq("user"))).thenThrow(new DuplicateSkuException("CHAIR-01"));
+        assertCorrelated(mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON).content(CREATE))
+                .andExpect(status().isConflict()).andReturn().getResponse());
+
+        when(service.create(any(), eq("user"))).thenThrow(new IllegalStateException("secret-internal-detail"));
+        var internal = mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON).content(CREATE))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.detail", is("The request could not be completed")))
+                .andReturn().getResponse();
+        assertCorrelated(internal);
+        org.junit.jupiter.api.Assertions.assertFalse(internal.getContentAsString().contains("secret-internal-detail"));
+    }
+
+    @Test
+    void unsupportedRequestFormatRemainsUnsupportedMediaType() throws Exception {
+        mvc.perform(post(ADMIN).contentType(MediaType.TEXT_PLAIN).content("product"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(header().exists("X-Correlation-ID"))
+                .andExpect(jsonPath("$.correlationId").isNotEmpty());
+        verifyNoInteractions(service);
+    }
+
+    private static void assertCorrelated(MockHttpServletResponse response) throws Exception {
+        String id = response.getHeader(RequestCorrelationFilter.HEADER);
+        org.junit.jupiter.api.Assertions.assertNotNull(id);
+        org.junit.jupiter.api.Assertions.assertEquals(id, UUID.fromString(id).toString());
+        org.junit.jupiter.api.Assertions.assertEquals(id,
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getContentAsString())
+                        .get("correlationId").asText());
     }
 
     private static Product product() {
