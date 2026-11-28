@@ -1,1 +1,1 @@
-export const environment = { catalogApiBaseUrl: '' };
+export const environment = { catalogApiBaseUrl: '', oidc: null };
