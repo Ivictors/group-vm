@@ -14,3 +14,10 @@ button:focus-visible, a:focus-visible { outline: 3px solid #d67e00; outline-offs
 nav { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 2rem; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.5rem; }
 dd { margin: 0; }
+form { display: grid; gap: 1rem; max-width: 40rem; margin: 1.5rem 0; }
+form label { display: grid; gap: .35rem; font-weight: 600; }
+form input, form textarea { width: 100%; box-sizing: border-box; border: 1px solid #91aaa9; border-radius: .4rem; padding: .65rem; font: inherit; }
+form textarea { min-height: 5rem; resize: vertical; }
+form input:focus-visible, form textarea:focus-visible { outline: 3px solid #d67e00; outline-offset: 2px; }
+[role="alert"] { border-left: .25rem solid #a04222; padding: .75rem 1rem; background: #fff3ed; }
+header nav { margin: 0; }
