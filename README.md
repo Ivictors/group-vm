@@ -38,6 +38,8 @@ Create one branch per issue from `develop`, as described in `CONTRIBUTING.md`. M
 
 The public Angular catalog is in `frontend/`. With the catalog API listening on its default `localhost:8081`, run `npm ci` and `npm start` there. The development server forwards `/api` to that API; `npm test -- --watch=false` runs component and simulated HTTP tests, and `npm run build` creates the production bundle. The API base URL is set in `frontend/src/environments/environment.ts` for development and `environment.production.ts` for production; both default to same-origin requests, so the production edge must route `/api/v1/products` to the catalog service. These browser settings contain no credentials. An end-to-end check against a running catalog API remains part of catalog readiness.
 
+For an isolated local catalog runtime with its own PostgreSQL and Keycloak, use the Compose stack and smoke commands in [`services/catalog-service/README.md`](services/catalog-service/README.md#isolated-local-runtime). This local exercise does not start the remaining commerce services or authorize a production deployment.
+
 ## References
 - https://docs.spring.io/spring-boot/reference/
 - https://quarkus.io/guides/

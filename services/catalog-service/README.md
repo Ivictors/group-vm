@@ -25,6 +25,25 @@ Only anonymous `GET /api/v1/products` and `GET /api/v1/products/{productId}` are
 
 ## Operations
 
+### Isolated local runtime
+
+The local Compose stack in `infra/catalog/compose.yaml` runs only this service, PostgreSQL, and Keycloak. PostgreSQL has no published port; the API and Keycloak bind to `127.0.0.1` only. From `infra/catalog`, create a Git-ignored `.env` with freshly generated local values for `CATALOG_DB_PASSWORD` and `KC_BOOTSTRAP_ADMIN_PASSWORD`. Do not use real credentials or commit this file. The optional `CATALOG_API_PORT` and `CATALOG_KEYCLOAK_PORT` change the loopback ports (defaults: 18081 and 18080). The Keycloak issuer must retain the exact external loopback URL advertised by the stack; the service retrieves signing keys over the internal Compose network.
+
+```powershell
+cd infra/catalog
+python -c "import secrets,pathlib; pathlib.Path('.env').write_text('CATALOG_DB_PASSWORD='+secrets.token_urlsafe(40)+'\n'+'KC_BOOTSTRAP_ADMIN_PASSWORD='+secrets.token_urlsafe(40)+'\n')"
+docker compose up -d --build
+python -m unittest discover -p 'test_*.py'
+python smoke.py
+docker compose down
+```
+
+The smoke waits for readiness, obtains short-lived access tokens from the local Keycloak, and checks public reads, 401/403 denial, authorized lifecycle, and price audit. It provisions its test service account role idempotently through the local Admin REST API. Tokens, client secrets, and passwords stay in memory and are never printed. Each run leaves one archived synthetic product in the dedicated local database. `docker compose down` keeps the named catalog and Keycloak data volumes, so a later `up` verifies startup against the already migrated database; rerun `python smoke.py` after restart. To discard this stack's synthetic data, first confirm its Compose project and volumes belong exclusively to this test, then intentionally run `docker compose down --volumes` from this directory. Never use that command against another project or a shared database.
+
+For the Angular administration issue, the imported `catalog-admin-ui` client is public and requires Authorization Code with PKCE S256, with a loopback redirect at `http://127.0.0.1:4200/`. Create a synthetic human user and assign the `catalog-service` client role `catalog_admin` in this local realm using the Keycloak Admin Console; choose a local password outside Git. The service-account smoke proves backend authorization; browser login with PKCE remains a separate #47/#42 validation. Keycloak runs in development mode only for this isolated local stack.
+
+The Compose values are local test credentials. Docker daemon administrators can inspect container environments; restrict access to the local daemon and never reuse these values. The stack does not configure production identity, persistence, TLS, or backups.
+
 `GET /actuator/health/liveness` reports whether the process should stay running. `GET /actuator/health/readiness` also checks PostgreSQL; it returns 503 when the database indicator is down, while liveness can remain healthy. Both are anonymous and return only an overall status. Other Actuator paths, including metrics and the aggregate health endpoint, are denied. Locally, check them with `curl http://localhost:8081/actuator/health/liveness` and `curl http://localhost:8081/actuator/health/readiness`. If readiness is down, inspect database availability and connection settings, restore the dependency, and verify readiness before directing traffic to the service; do not restart a healthy process repeatedly to mask a database outage.
 
 Every request receives a server-generated `X-Correlation-ID`; client-supplied values are ignored. Problem responses repeat the identifier as `correlationId`; a 406 response has no body but still has the header. Operators can use the identifier to match an error to its log entry. Failure logs include only the identifier, HTTP method, status, and duration; they omit paths, queries, bodies, tokens, and personal data. Metrics, dashboards, and alerting are outside this increment.

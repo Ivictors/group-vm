@@ -1,0 +1,6 @@
+**/target
+**/.agent
+**/.env
+**/node_modules
+**/secrets
+.git
