@@ -33,6 +33,8 @@ logs/
 **/dist/
 # Test and coverage
 **/coverage/
+**/__pycache__/
+*.pyc
 *.hprof
 *.heapdump
 .nyc_output/

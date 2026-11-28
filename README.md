@@ -40,6 +40,8 @@ The public Angular catalog is in `frontend/`. Run `npm ci` and `npm start` there
 
 The catalog administration UI is at `http://127.0.0.1:4200/admin`. Run the isolated catalog PostgreSQL, Keycloak, and API stack described below, then start the Angular development server with `npm start` from `frontend/`. The local proxy forwards `/api` to `127.0.0.1:18081`; Keycloak uses `127.0.0.1:18080`. Sign in with a locally provisioned `catalog_admin` user. The browser keeps access tokens in memory, and the API enforces the role. The production frontend configuration leaves administration unavailable until its OIDC and edge routing are configured for the deployment.
 
+For an isolated local catalog runtime with its own PostgreSQL and Keycloak, use the Compose stack and smoke commands in [`services/catalog-service/README.md`](services/catalog-service/README.md#isolated-local-runtime). This local exercise does not start the remaining commerce services or authorize a production deployment.
+
 ## References
 - https://docs.spring.io/spring-boot/reference/
 - https://quarkus.io/guides/
