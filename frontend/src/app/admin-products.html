@@ -1,0 +1,38 @@
+<a routerLink="/">Voltar à vitrine</a>
+<h1>Administração do catálogo</h1>
+@if (!auth.ready()) {
+  <p role="status">Verificando sessão...</p>
+} @else if (auth.unavailable()) {
+  <p role="alert">Identidade indisponível neste ambiente.</p>
+} @else if (!auth.authenticated()) {
+  <p>Entre para administrar o catálogo.</p>
+  <button (click)="login()">Entrar</button>
+} @else if (!auth.isAdmin()) {
+  <p role="alert">Sem permissão para administrar o catálogo.</p>
+} @else {
+  <a routerLink="/admin/products/new">Cadastrar produto</a>
+  @if (state() === 'loading') {
+    <p role="status">Carregando produtos...</p>
+  } @else if (state() === 'error') {
+    <p role="alert">{{ message() }}</p>
+    <button class="retry" (click)="load(page())">Tentar novamente</button>
+  } @else if (result(); as products) {
+    @if (products.items.length === 0) {
+      <p>Nenhum produto nesta página.</p>
+    } @else {
+      <ul class="products">
+        @for (product of products.items; track product.id) {
+          <li><a [routerLink]="['/admin/products', product.id]">{{ product.name }}</a>
+            <span>{{ product.sku }} · {{ product.status }}</span>
+            <strong>{{ product.price.amount | brlPrice }}</strong></li>
+        }
+      </ul>
+    }
+    <nav aria-label="Paginação administrativa">
+      <button class="previous" [disabled]="products.page === 0" (click)="load(products.page - 1)">Anterior</button>
+      <span>Página {{ products.page + 1 }} de {{ products.totalPages || 1 }}</span>
+      <button class="next" [disabled]="products.page + 1 >= products.totalPages" (click)="load(products.page + 1)">Próxima</button>
+    </nav>
+  }
+}
+@if (message() && !auth.isAdmin()) { <p role="alert">{{ message() }}</p> }

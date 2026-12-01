@@ -1,2 +1,4 @@
-<header><a routerLink="/">Group VM</a><span>Catálogo público</span></header>
+<header><a routerLink="/">Group VM</a><span>Catálogo público</span>
+  @if (auth.isAdmin()) { <nav><a routerLink="/admin">Administração</a><button (click)="logout()">Sair</button></nav> }
+</header>
 <main><router-outlet /></main>
