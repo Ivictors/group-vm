@@ -21,6 +21,7 @@
     <p>Estado: <strong>{{ current.status }}</strong> · SKU: <strong>{{ current.sku }}</strong></p>
   }
   @if (message()) { <p role="alert">{{ message() }}</p> }
+  @if (hasUnsavedChanges()) { <p role="status">Salve as alterações antes de mudar o estado do produto.</p> }
   @if (blocked()) {
     @if (id() || conflict() !== 'duplicate_sku') {
       <button class="refresh" (click)="load()">Atualizar produto e descartar alterações locais</button>
@@ -43,14 +44,14 @@
   }
   @if (product(); as current) {
     @if (current.status === 'DRAFT') {
-      <button class="activate" [disabled]="busy() || blocked()" (click)="activate()">Ativar</button>
+      <button class="activate" [disabled]="busy() || blocked() || hasUnsavedChanges()" (click)="activate()">Ativar</button>
     }
     @if (current.status !== 'ARCHIVED') {
       @if (!confirmArchive()) {
-        <button class="archive" [disabled]="busy() || blocked()" (click)="confirmArchive.set(true)">Arquivar</button>
+        <button class="archive" [disabled]="busy() || blocked() || hasUnsavedChanges()" (click)="confirmArchive.set(true)">Arquivar</button>
       } @else {
         <p>O produto deixará de aparecer na vitrine.</p>
-        <button class="confirm-archive" [disabled]="busy() || blocked()" (click)="archive()">Confirmar arquivamento</button>
+        <button class="confirm-archive" [disabled]="busy() || blocked() || hasUnsavedChanges()" (click)="archive()">Confirmar arquivamento</button>
         <button (click)="confirmArchive.set(false)">Cancelar</button>
       }
     }

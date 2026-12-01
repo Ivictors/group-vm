@@ -91,9 +91,15 @@ export class AdminProductEditor implements OnInit {
     this.message.set(null);
   }
 
+  hasUnsavedChanges(): boolean {
+    if (!this.original) return false;
+    const saved = formFromProduct(this.original);
+    return (Object.keys(saved) as (keyof ProductForm)[]).some(key => this.form[key] !== saved[key]);
+  }
+
   activate(): void {
     const id = this.product()?.id;
-    if (!id || !this.auth.isAdmin() || this.product()?.status !== 'DRAFT' || this.busy() || this.blocked()) return;
+    if (!id || !this.auth.isAdmin() || this.product()?.status !== 'DRAFT' || this.busy() || this.blocked() || this.hasUnsavedChanges()) return;
     this.busy.set(true);
     this.api.activate(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: product => { this.apply(product); this.busy.set(false); this.message.set('Produto ativado.'); },
@@ -108,7 +114,7 @@ export class AdminProductEditor implements OnInit {
 
   archive(): void {
     const id = this.product()?.id;
-    if (!id || !this.auth.isAdmin() || this.product()?.status === 'ARCHIVED' || this.busy() || this.blocked()) return;
+    if (!id || !this.auth.isAdmin() || this.product()?.status === 'ARCHIVED' || this.busy() || this.blocked() || this.hasUnsavedChanges()) return;
     this.busy.set(true);
     this.api.archive(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: product => { this.apply(product); this.busy.set(false); this.confirmArchive.set(false); this.message.set('Produto arquivado.'); },
@@ -129,5 +135,6 @@ export class AdminProductEditor implements OnInit {
     this.product.set(product);
     this.original = product;
     this.form = formFromProduct(product);
+    this.confirmArchive.set(false);
   }
 }

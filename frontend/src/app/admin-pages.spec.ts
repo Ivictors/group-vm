@@ -127,6 +127,29 @@ describe('Admin catalog pages', () => {
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
   });
 
+  it('keeps unsaved edits until they are saved before a lifecycle change', async () => {
+    const fixture = TestBed.createComponent(AdminProductEditor);
+    fixture.componentRef.setInput('id', id);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    http.expectOne(`/api/v1/admin/products/${id}`).flush(product);
+    fixture.componentInstance.form.name = 'Edited chair';
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('button.activate').disabled).toBe(true);
+    expect(fixture.nativeElement.querySelector('button.archive').disabled).toBe(true);
+    fixture.componentInstance.activate();
+    fixture.componentInstance.archive();
+    expect(http.match(() => true)).toHaveLength(0);
+    expect(fixture.componentInstance.form.name).toBe('Edited chair');
+
+    fixture.componentInstance.save();
+    http.expectOne(`/api/v1/admin/products/${id}`).flush({ ...product, name: 'Edited chair' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('button.activate').disabled).toBe(false);
+    expect(fixture.nativeElement.querySelector('button.archive').disabled).toBe(false);
+  });
+
   it.each([401, 403])('removes administrative actions after server %i', async status => {
     const fixture = TestBed.createComponent(AdminProducts);
     fixture.detectChanges();
