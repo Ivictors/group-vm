@@ -55,7 +55,7 @@ paths:
       description: >-
         SKU is trimmed, immutable, and unique ignoring case across all states.
         The validated token subject supplies the actor for the initial price
-        record.
+        record. The JSON request body is limited to 65536 bytes (64 KiB).
       requestBody:
         required: true
         content:
@@ -105,6 +105,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '409':
           $ref: '#/components/responses/DuplicateSkuConflict'
   /api/v1/admin/products/{productId}:
@@ -167,7 +169,8 @@ paths:
       description: >-
         Accepts a nonempty subset of editable fields. SKU cannot be changed.
         A price change adds one history entry; sending the current price does
-        not. Archived products cannot be updated.
+        not. Archived products cannot be updated. The JSON request body is
+        limited to 65536 bytes (64 KiB).
       requestBody:
         required: true
         content:
@@ -211,6 +214,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -575,6 +580,14 @@ components:
         application/problem+json:
           schema: {$ref: '#/components/schemas/ProblemDetails'}
           example: {type: 'about:blank', title: Forbidden, status: 403, correlationId: '00000000-0000-4000-8000-000000000001'}
+    PayloadTooLarge:
+      description: Administrative JSON request body exceeds 65536 bytes
+      headers:
+        X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/ProblemDetails'}
+          example: {type: 'about:blank', title: Payload Too Large, status: 413, detail: 'The request body exceeds 65536 bytes', code: request_too_large, correlationId: '00000000-0000-4000-8000-000000000001'}
     NotFound:
       description: Unknown product, or nonactive product on a public route
       headers:
