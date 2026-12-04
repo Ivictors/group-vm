@@ -10,7 +10,7 @@ The first release limits deployable business services to `catalog-service`, `com
 ## Services (source of truth)
 | Service | Initial stack | Owned data | MVP |
 |---|---|---|---|
-| catalog-service | Spring Boot | products, categories, published prices, shipping attributes | yes |
+| catalog-service | Spring Boot | products, published prices, shipping attributes | yes |
 | inventory-service | Spring Boot | balances, reservations, movements | yes |
 | commerce-service | Spring Boot | guest carts, customer/order snapshots, checkout, fulfillment, and after-sales requests | yes |
 | payment-service | Spring Boot | attempts, transactions, webhooks | yes |
@@ -40,7 +40,7 @@ The first release limits deployable business services to `catalog-service`, `com
 9. No service accesses another service's database. Every inventory, order, or payment mutation with repeatable effects is idempotent.
 
 ## Contracts
-HTTP: `/api/v1/...`, Problem Details RFC 9457 for errors, explicit versioning, timeouts, and a correlation ID. OpenAPI per service, including cart, guest contact, quotes, multi-item checkout, code-based lookup, and administrative fulfillment/after-sales operations. The [catalog-v1.yaml](../services/catalog-service/openapi/catalog-v1.yaml) file defines the planned catalog contract; other service formats remain to be defined by their own issues.
+HTTP: `/api/v1/...`, Problem Details RFC 9457 for errors, explicit versioning, timeouts, and a correlation ID. OpenAPI per service, including cart, guest contact, quotes, multi-item checkout, code-based lookup, and administrative fulfillment/after-sales operations. The [catalog-v1.yaml](../services/catalog-service/openapi/catalog-v1.yaml) file defines the implemented catalog contract; other service formats remain to be defined by their own issues.
 Kafka events: an envelope with `eventId` (UUID), `eventType`, `schemaVersion`, `aggregateId`, `occurredAt`, `correlationId`, and `payload`; the `domain.action.v1` convention and compatible additive fields. Incompatible changes require a new event. Transactional producers use outbox; consumers use deduplication/inbox. Define topics, keys/ordering, producer acknowledgment, retry policy, invalid-message handling, retention, and replay by contract before integration. Choosing the broker alone provides none of these guarantees.
 
 ### Catalog HTTP evolution
