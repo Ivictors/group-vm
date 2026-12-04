@@ -23,6 +23,8 @@ Set `CATALOG_JWT_ISSUER_URI` to the Keycloak realm issuer before starting the se
 
 Only anonymous `GET /api/v1/products` and `GET /api/v1/products/{productId}` are allowed. Administrative routes require a valid token with `catalog_admin`; other routes are denied. Missing or invalid tokens return 401, and a valid token without permission returns 403. Product creation and price changes record the validated token subject as the actor. Client-supplied actor fields are rejected. Administrative product responses include price history, ordered oldest first; public responses do not expose it. Local tests use generated keys and a loopback JWK server; they do not need a running Keycloak instance.
 
+Administrative product POST and PATCH JSON bodies are limited to 65536 bytes (64 KiB) before JSON parsing. An authorized oversized request returns 413 Problem Details with a correlation ID; missing or unauthorized credentials retain 401/403. The limit applies with Content-Length and chunked transfer. The response and failure log never include the submitted body or bearer token. This byte limit does not define commercial shipping measurement bounds.
+
 ## Operations
 
 ### Isolated local runtime

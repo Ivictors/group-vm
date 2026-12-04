@@ -28,6 +28,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.core.convert.converter.Converter;
 
 import java.util.List;
@@ -89,6 +90,7 @@ public class CatalogSecurity {
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .authenticationEntryPoint(unauthorized)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(authenticationConverter())))
+                .addFilterAfter(new AdminJsonBodyLimitFilter(objectMapper), AuthorizationFilter.class)
                 .build();
     }
 
