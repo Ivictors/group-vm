@@ -301,6 +301,27 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/ProductConflict'
+  /api/v1/internal/products/{productId}:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    get:
+      operationId: getProductStatusForInventory
+      summary: Read a catalog product identity and lifecycle status for stock registration
+      description: >-
+        Requires an identity-provider-issued JWT with audience catalog-service
+        and the inventory_service client role. Returns DRAFT, ACTIVE or ARCHIVED
+        without price or shipping data. No mutation is authorized by this role.
+      responses:
+        '200':
+          description: Product identity and current status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InventoryProduct'}
+              example: {productId: 22e19353-7501-4c4b-a943-5766bb2d5179, status: DRAFT}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/products:
     get:
       operationId: listPublishedProducts
@@ -363,9 +384,11 @@ components:
       bearerFormat: JWT
       description: >-
         The service validates signature, issuer, audience catalog-service,
-        expiry, not-before time, a nonblank subject, and the catalog_admin Keycloak client role in
-        resource_access.catalog-service.roles. The validated token subject
-        supplies the price-history actor; no actor field is accepted from JSON.
+        expiry, not-before time, and a nonblank subject. Administrative routes
+        require catalog_admin; the internal product status read requires
+        inventory_service in resource_access.catalog-service.roles. The
+        validated token subject supplies the price-history actor; no actor
+        field is accepted from JSON.
   parameters:
     ProductId:
       name: productId
@@ -495,6 +518,13 @@ components:
     ProductStatus:
       type: string
       enum: [DRAFT, ACTIVE, ARCHIVED]
+    InventoryProduct:
+      type: object
+      additionalProperties: false
+      required: [productId, status]
+      properties:
+        productId: {type: string, format: uuid}
+        status: {$ref: '#/components/schemas/ProductStatus'}
     PriceRecord:
       type: object
       additionalProperties: false

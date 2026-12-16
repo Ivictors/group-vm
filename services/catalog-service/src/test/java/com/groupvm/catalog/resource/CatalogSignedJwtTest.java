@@ -32,9 +32,11 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -45,11 +47,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 
-@WebMvcTest({ProductResource.class, PublicProductResource.class})
+@WebMvcTest({ProductResource.class, PublicProductResource.class, InternalProductResource.class})
 @Import(CatalogSecurity.class)
 class CatalogSignedJwtTest {
     private static final String ISSUER = "https://identity.example.test/realms/catalog";
     private static final String ADMIN = "/api/v1/admin/products";
+    private static final String INVENTORY_READ = "/api/v1/internal/products/{productId}";
     private static final String KEY_ID = "catalog-test-key";
     private static final KeyPair KEY = newKey();
     private static final KeyPair OTHER_KEY = newKey();
@@ -82,6 +85,90 @@ class CatalogSignedJwtTest {
                 .andExpect(status().isOk())
                 .andExpect(authenticated().withUsername("test-operator"));
         mvc.perform(get("/api/v1/products")).andExpect(status().isOk());
+    }
+
+    @Test
+    void inventoryRoleReadsOnlyProductIdentityAndStatus() throws Exception {
+        Product draft = new Product("INTERNAL-01", "Chair", null, new BigDecimal("129.90"),
+                4500, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        UUID id = draft.getId();
+        when(adminService.get(id)).thenReturn(draft);
+        String bearer = token(KEY, ISSUER, "catalog-service", Instant.now().plusSeconds(300),
+                Instant.now().minusSeconds(10), List.of("inventory_service"));
+        var response = mvc.perform(get(INVENTORY_READ, id).header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.productId").value(id.toString()))
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andReturn().getResponse();
+        org.junit.jupiter.api.Assertions.assertEquals(2,
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getContentAsString()).size());
+        mvc.perform(get(ADMIN).header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void inventoryRoleCannotMutateCatalogProducts() throws Exception {
+        String bearer = token(KEY, ISSUER, "catalog-service", Instant.now().plusSeconds(300),
+                Instant.now().minusSeconds(10), List.of("inventory_service"));
+        UUID id = UUID.randomUUID();
+        mvc.perform(post(ADMIN).header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(ADMIN + "/" + id)
+                        .header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(ADMIN + "/" + id + "/activate").header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isForbidden());
+        verify(adminService, never()).create(any(), any());
+        verify(adminService, never()).update(any(), any(), any());
+        verify(adminService, never()).activate(any());
+    }
+
+    @Test
+    void inventoryReadRejectsMissingInvalidOrWrongScopeTokens() throws Exception {
+        UUID id = UUID.randomUUID();
+        String path = "/api/v1/internal/products/" + id;
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", "Bearer malformed"))
+                .andExpect(status().isUnauthorized());
+        Instant now = Instant.now();
+        for (String bearer : List.of(
+                token(OTHER_KEY, ISSUER, "catalog-service", now.plusSeconds(300), now.minusSeconds(10), List.of("inventory_service")),
+                token(KEY, "https://other.example.test", "catalog-service", now.plusSeconds(300), now.minusSeconds(10), List.of("inventory_service")),
+                token(KEY, ISSUER, "inventory-service", now.plusSeconds(300), now.minusSeconds(10), List.of("inventory_service")))) {
+            mvc.perform(get(path).header("Authorization", "Bearer " + bearer))
+                    .andExpect(status().isUnauthorized());
+        }
+        for (String role : List.of("catalog_admin", "other_role")) {
+            mvc.perform(get(path).header("Authorization", "Bearer " + token(KEY, ISSUER,
+                            "catalog-service", now.plusSeconds(300), now.minusSeconds(10), List.of(role))))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void inventoryReadIncludesAllLifecycleStatesAndGenericNotFound() throws Exception {
+        Product draft = new Product("INTERNAL-02", "Chair", null, new BigDecimal("129.90"),
+                4500, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        Product active = new Product("INTERNAL-03", "Chair", null, new BigDecimal("129.90"),
+                4500, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        active.activate();
+        Product archived = new Product("INTERNAL-04", "Chair", null, new BigDecimal("129.90"),
+                4500, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE);
+        archived.archive();
+        String bearer = token(KEY, ISSUER, "catalog-service", Instant.now().plusSeconds(300),
+                Instant.now().minusSeconds(10), List.of("inventory_service"));
+        for (Product product : List.of(draft, active, archived)) {
+            when(adminService.get(product.getId())).thenReturn(product);
+            mvc.perform(get(INVENTORY_READ, product.getId()).header("Authorization", "Bearer " + bearer))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value(product.getStatus().name()));
+        }
+        UUID unknown = UUID.randomUUID();
+        when(adminService.get(unknown)).thenThrow(new com.groupvm.catalog.application.exception.ProductNotFoundException(unknown));
+        mvc.perform(get(INVENTORY_READ, unknown).header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(INVENTORY_READ, "not-a-uuid").header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
