@@ -38,6 +38,7 @@ import java.io.IOException;
 @Configuration
 public class CatalogSecurity {
     private static final String ADMIN_ROLE = "catalog_admin";
+    private static final String INVENTORY_ROLE = "inventory_service";
 
     @Bean
     JwtDecoder catalogJwtDecoder(
@@ -78,6 +79,8 @@ public class CatalogSecurity {
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/{productId}")
                         .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/internal/products/{productId}")
+                        .hasAuthority(INVENTORY_ROLE)
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/products", "/api/v1/admin/products/{productId}")
                         .hasAuthority(ADMIN_ROLE)
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/products",
@@ -115,9 +118,13 @@ public class CatalogSecurity {
         if (!(access instanceof Map<?, ?> clients)
                 || !(clients.get("catalog-service") instanceof Map<?, ?> catalog)
                 || !(catalog.get("roles") instanceof List<?> roles)
-                || !roles.contains(ADMIN_ROLE)) {
+                || roles.stream().noneMatch(role -> ADMIN_ROLE.equals(role) || INVENTORY_ROLE.equals(role))) {
             return List.of();
         }
-        return List.of(new SimpleGrantedAuthority(ADMIN_ROLE));
+        return roles.stream()
+                .filter(role -> ADMIN_ROLE.equals(role) || INVENTORY_ROLE.equals(role))
+                .distinct()
+                .map(role -> (GrantedAuthority) new SimpleGrantedAuthority((String) role))
+                .toList();
     }
 }
