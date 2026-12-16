@@ -51,7 +51,7 @@ catalog inventory payment
 3. After explicit confirmation, it creates an order in `PENDING_RESERVATION` and requests idempotent reservations from `inventory-service`.
 4. Only a complete reservation moves the order to `PENDING_PAYMENT` and allows `payment-service` to start hosted checkout.
 5. An authenticated payment webhook confirms or rejects the attempt. Replays do not duplicate payment or inventory effects.
-6. A reservation failure releases every partial reservation and keeps the cart available for correction.
+6. An unavailable item causes the atomic reservation to hold nothing and keeps the cart available for correction. An inconclusive response is reconciled before payment.
 
 ## Delivery order
 
@@ -61,6 +61,6 @@ catalog inventory payment
 4. `payment-service` sandbox adapter and webhook contract.
 5. Security, observability, failure recovery, and end-to-end purchase evidence.
 
-The current catalog backlog is #34–#42: database compatibility, the [target catalog contract](../services/catalog-service/openapi/catalog-v1.yaml), lifecycle, public reads, administrative security, price audit, CI, observability, and readiness. Issue #38 supplies the identity controls required before administrative exposure; #40 supplies the catalog CI gate. Inventory, commerce, and payment implementation will receive their own issues when catalog readiness is demonstrated. Kafka remains deferred until an event flow is approved.
+Catalog readiness #42 is complete in `develop`; it does not authorize a release or real orders. Inventory contract #63 precedes the restricted catalog read #64 and inventory implementation #65–#69. Complete and review each dependent issue before starting the next, then plan commerce and payment in the same manner. Kafka remains deferred until an event flow is approved.
 
 Every service keeps its own database and tests. Cross-service tests use HTTP contracts or test doubles; they do not import another service's entities or repositories.

@@ -1,0 +1,538 @@
+openapi: 3.1.0
+info:
+  title: VmGriffes Inventory API
+  version: 1.0.0
+  description: >-
+    Contract for issue #63. Inventory owns balances, reservations and movements;
+    productId is the catalog UUID, never a foreign key into catalog data.
+    All timestamps are UTC. JSON request bodies are limited to 64 KiB. A
+    successful reservation covers every requested item in one local transaction,
+    or no item. Concurrent stock changes serialize per product; on-hand and
+    available quantities never become negative. Expired holds are reclaimed
+    before availability or reservation decisions, including if scheduled
+    cleanup is delayed. Every response carries a
+    server-generated X-Correlation-ID; Problem responses also contain
+    correlationId. This is a contract, not an implemented service.
+servers:
+  - url: /
+security:
+  - inventoryBearer: []
+paths:
+  /api/v1/internal/availability:
+    post:
+      operationId: checkAvailability
+      summary: Check exact available quantities for checkout
+      description: >-
+        Requires commerce_service. Unknown inventory products return quantity
+        zero. Values are a snapshot, not a hold; checkout
+        must still reserve after buyer reconfirmation. Commerce combines this
+        with the catalog ACTIVE state before showing a public boolean; exact
+        quantities never enter the storefront response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ItemsRequest'}
+      responses:
+        '200':
+          description: Current available quantities for registered stock
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AvailabilityResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/DependencyUnavailable'}
+  /api/v1/admin/stock/{productId}:
+    put:
+      operationId: registerStock
+      summary: Register an existing catalog product with initial stock
+      description: >-
+        Requires inventory_admin. Catalog product existence and status are
+        verified through its HTTP contract using a dedicated service credential;
+        DRAFT or ACTIVE is accepted, ARCHIVED is rejected. Registration is once
+        per product. A separate catalog contract extension is a prerequisite:
+        GET /api/v1/internal/products/{productId} with an identity-provider-issued
+        JWT for audience catalog-service and inventory_service role, returning productId
+        and status DRAFT, ACTIVE or ARCHIVED; 404 means unknown. Initial quantity
+        may be zero. First creation writes an INITIAL movement with the validated
+        administrator subject. Exact replay of the initial quantity returns
+        200 with current stock and no new movement or catalog call; a different
+        quantity returns 409. The initially registered quantity is retained
+        independently of current stock for this comparison; later adjustments
+        do not change it.
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InitialStockRequest'}
+      responses:
+        '201':
+          description: Stock registered
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Stock'}
+        '200':
+          description: Exact replay of initial registration; no new movement
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Stock'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/DependencyUnavailable'}
+    get:
+      operationId: getAdminStock
+      summary: Read exact stock for an administrator
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Exact on-hand, reserved and available quantities
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Stock'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/admin/stock/{productId}/adjustments:
+    post:
+      operationId: adjustStock
+      summary: Audit an increase or decrease in physical on-hand stock
+      description: >-
+        Requires inventory_admin. Idempotency-Key is bound to administrator
+        subject, productId and canonical body. An identical retry returns the
+        recorded response without another movement; changed body returns 409.
+        A negative delta is rejected when it would make on-hand
+        smaller than currently reserved units. Adjustment never edits catalog.
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdjustmentRequest'}
+      responses:
+        '200':
+          description: Updated stock, including replay of same key and payload
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Stock'}
+              example: {productId: 22e19353-7501-4c4b-a943-5766bb2d5179, onHand: 9, reserved: 2, available: 7}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/admin/stock/{productId}/movements:
+    get:
+      operationId: listStockMovements
+      summary: Inspect audited stock and reservation movements
+      description: Requires inventory_admin. Newest movements appear first.
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Bounded movement history
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MovementPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/internal/reservations:
+    post:
+      operationId: reserveItems
+      summary: Atomically reserve every item for one order
+      description: >-
+        Requires commerce_service and Idempotency-Key. A single orderId may
+        have one reservation; same key and identical canonical payload return
+        the same reservation identity and its current state (or the recorded
+        failure). The same key with changed payload, or a second
+        key for the same order, returns 409. OrderId remains unique even after
+        idempotency records expire. Canonical payload is orderId plus the
+        productId/quantity pairs sorted by productId; item order does not
+        change identity. An unavailable item returns 409 with the lowest
+        unavailable productId and no stock held. Commerce checks catalog ACTIVE
+        immediately before reserve; inventory does not call catalog on this path.
+        Publication state can change after this preflight; commerce must
+        reconfirm catalog ACTIVE before payment and release the hold if the
+        product was archived.
+        Missing inventory registration is reported as stock_unavailable. If
+        multiple items are unavailable, the lowest productId is reported.
+        A different order attempt after buyer reconfirmation uses a new orderId
+        and key. expiresAt uses a configurable 30-minute TTL.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReserveRequest'}
+      responses:
+        '201':
+          description: Entire set reserved
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+              example:
+                id: 1fabaf56-a8f0-4223-9a92-76b83eae6742
+                orderId: 7d5d6b2b-2554-4931-a06f-e5c378677e44
+                status: ACTIVE
+                items:
+                  - {productId: 22e19353-7501-4c4b-a943-5766bb2d5179, quantity: 2}
+                createdAt: '2026-12-15T12:00:00Z'
+                expiresAt: '2026-12-15T12:30:00Z'
+        '200':
+          description: Safe replay returns the same reservation identity and current state
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/DependencyUnavailable'}
+  /api/v1/internal/reservations/{reservationId}:
+    get:
+      operationId: getReservation
+      summary: Inspect reservation state for retry or reconciliation
+      description: Requires commerce_service. ACTIVE expires when server time is greater than or equal to expiresAt; the hold is released before responding.
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      responses:
+        '200':
+          description: Current reservation and state
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/internal/orders/{orderId}/reservation:
+    get:
+      operationId: getReservationByOrder
+      summary: Reconcile a timed-out reservation request without its response ID
+      description: Requires commerce_service. A missing reservation is not proof that a timed-out request has stopped; retry the original Idempotency-Key and read its recorded result before payment.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Current reservation state for the order
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/internal/reservations/{reservationId}/commit:
+    post:
+      operationId: commitReservation
+      summary: Consume an active reservation after confirmed payment
+      description: >-
+        Requires commerce_service. First commit of ACTIVE atomically reduces
+        on-hand and reserved quantities and records CONSUME movements. Repeated
+        commit of COMMITTED always returns 200 with no second deduction, even
+        after expiresAt. An ACTIVE reservation expires when server time is
+        greater than or equal to expiresAt, including if cleanup has not run;
+        commit then returns 409. RELEASED or EXPIRED also returns 409 and
+        requires order reconciliation. Unreserved stock is never consumed.
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      responses:
+        '200':
+          description: Committed reservation, including safe replay
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/internal/reservations/{reservationId}/release:
+    post:
+      operationId: releaseReservation
+      summary: Release an active reservation after failed or cancelled payment
+      description: >-
+        Requires commerce_service. First release frees all held quantities
+        atomically and records RELEASE movements. Repeated release returns the
+        released state. Release of COMMITTED returns 409; EXPIRED remains
+        EXPIRED with no stock effect. If a call times out, commerce reads the
+        reservation before choosing a retry or marking reconciliation needed.
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      responses:
+        '200':
+          description: Released or already expired reservation
+          headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+components:
+  headers:
+    CorrelationId:
+      description: Server-generated request identifier, repeated as correlationId in Problem responses.
+      schema: {type: string, format: uuid}
+  securitySchemes:
+    inventoryBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Inventory validates signature, issuer, audience inventory-service,
+        expiry, not-before and nonblank subject. Admin operations require the
+        inventory_admin client role; internal operations require the
+        commerce_service client role in resource_access.inventory-service.roles.
+        There is no anonymous inventory route.
+  parameters:
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    ReservationId:
+      name: reservationId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, format: uuid}
+      description: >-
+        Client-generated UUID. Scoped to operation and stable client_id for
+        commerce_service, or administrator subject for inventory_admin.
+        Canonical request payload and target resource are bound to it.
+        Reservation keys remain
+        until 24 hours after final state; failed attempts and completed
+        adjustments retain their result for 24 hours. Retention is configurable,
+        never shorter than reservation lifetime. Retry with a changed payload
+        returns 409.
+    Page:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 0, default: 0}
+    Size:
+      name: size
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+  schemas:
+    Item:
+      type: object
+      additionalProperties: false
+      required: [productId, quantity]
+      properties:
+        productId: {type: string, format: uuid}
+        quantity: {type: integer, minimum: 1, maximum: 10000}
+    ItemsRequest:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Product IDs must be unique within the array.
+          items: {$ref: '#/components/schemas/Item'}
+    ReserveRequest:
+      type: object
+      additionalProperties: false
+      required: [orderId, items]
+      properties:
+        orderId: {type: string, format: uuid}
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Product IDs must be unique within the array.
+          items: {$ref: '#/components/schemas/Item'}
+    InitialStockRequest:
+      type: object
+      additionalProperties: false
+      required: [quantity]
+      properties:
+        quantity: {type: integer, minimum: 0}
+    AdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [delta, reason]
+      properties:
+        delta: {type: integer, not: {const: 0}}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    AvailabilityResult:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [productId, availableQuantity]
+            properties:
+              productId: {type: string, format: uuid}
+              availableQuantity: {type: integer, minimum: 0}
+    Stock:
+      type: object
+      additionalProperties: false
+      required: [productId, onHand, reserved, available]
+      properties:
+        productId: {type: string, format: uuid}
+        onHand: {type: integer, minimum: 0}
+        reserved: {type: integer, minimum: 0}
+        available: {type: integer, minimum: 0}
+    Movement:
+      type: object
+      additionalProperties: false
+      required: [id, productId, type, quantity, actor, occurredAt]
+      properties:
+        id: {type: string, format: uuid}
+        productId: {type: string, format: uuid}
+        type: {type: string, enum: [INITIAL, ADJUSTMENT, RESERVE, RELEASE, EXPIRE, CONSUME]}
+        quantity:
+          type: integer
+          description: >-
+            Positive units for INITIAL, RESERVE, RELEASE, EXPIRE and CONSUME;
+            signed delta for ADJUSTMENT. RESERVE/RELEASE/EXPIRE change held units,
+            CONSUME changes on-hand and held units.
+        actor:
+          type: string
+          minLength: 1
+          description: >-
+            Validated administrator subject for INITIAL/ADJUSTMENT, validated
+            commerce client identity for RESERVE/RELEASE/CONSUME, or SYSTEM for
+            automatic EXPIRE. Never supplied by the request body.
+        reason: {type: string}
+        reservationId: {type: string, format: uuid}
+        occurredAt: {type: string, format: date-time}
+    MovementPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, size, totalElements]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Movement'}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1}
+        totalElements: {type: integer, minimum: 0}
+    Reservation:
+      type: object
+      additionalProperties: false
+      required: [id, orderId, status, items, createdAt, expiresAt]
+      properties:
+        id: {type: string, format: uuid}
+        orderId: {type: string, format: uuid}
+        status: {type: string, enum: [ACTIVE, COMMITTED, RELEASED, EXPIRED]}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Item'}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+        finalizedAt: {type: string, format: date-time}
+    Problem:
+      type: object
+      required: [type, title, status, correlationId]
+      properties:
+        type: {type: string, format: uri-reference}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        correlationId: {type: string, format: uuid}
+        code: {type: string}
+        productId: {type: string, format: uuid}
+  responses:
+    BadRequest:
+      description: Invalid UUID, quantity, duplicate product, key or payload
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Unauthorized:
+      description: Missing or invalid bearer token
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    PayloadTooLarge:
+      description: JSON request exceeds 64 KiB
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Forbidden:
+      description: Valid token without required role
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotFound:
+      description: Unknown or unavailable resource
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Conflict:
+      description: >-
+        stock_unavailable (with productId), product_archived,
+        duplicate_registration,
+        insufficient_unreserved_stock, idempotency_conflict,
+        order_already_reserved, reservation_expired or invalid_state.
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example:
+            type: 'about:blank'
+            title: Conflict
+            status: 409
+            detail: Insufficient stock for the requested product
+            code: stock_unavailable
+            productId: 22e19353-7501-4c4b-a943-5766bb2d5179
+            correlationId: 00000000-0000-4000-8000-000000000001
+    DependencyUnavailable:
+      description: Required dependency unavailable; registration fails closed if catalog status cannot be verified
+      headers: {X-Correlation-ID: {$ref: '#/components/headers/CorrelationId'}}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
