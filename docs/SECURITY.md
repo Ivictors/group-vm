@@ -8,12 +8,13 @@ LGPD: data minimization, defined retention, restricted access, and deletion when
 
 ## Payments
 Never store complete card data; use a compatible PSP's hosted checkout/tokenization. Validate the webhook signature against the raw body, timestamp when supported, duplicate events, origin, and allowed transitions. Do not rely on a browser redirect to confirm payment.
-Payment starts only after all items have been reserved and the total for items plus shipping has been confirmed. A failed line requires release of partial reservations; an inconclusive response requires reconciliation before a charge is authorized.
+Payment starts only after all items have been atomically reserved and the total for items plus shipping has been confirmed. A failed reservation holds no stock; an inconclusive response requires reconciliation before a charge is authorized.
 
 ## Services
 - No shared databases, cross-service table queries, or credentials for another service's database.
 - HTTP: timeouts, authentication, validation, payload limits, and retries only when safe.
 - The catalog service validates administrative JWT signature, issuer, audience `catalog-service`, expiry, not-before time, nonblank subject, and the `catalog_admin` client role. Only public product GET routes allow anonymous access; all other routes are denied unless explicitly authorized. Issue #48 verifies the isolated local Keycloak and PostgreSQL runtime.
+- The inventory service validates the same JWT claims for audience `inventory-service`. `inventory_admin` may register and adjust stock; `commerce_service` may query exact availability and reserve, commit or release stock. No anonymous inventory endpoint exposes stock. A separate catalog read contract and narrow service credential are required to verify product identity when registering stock; commerce checks catalog ACTIVE status before checkout and exposes only a public availability boolean.
 - Messaging: outbox/inbox, unique event ID, idempotent consumer, DLQ, and auditable replay.
 - External URLs: SSRF protection, a per-source allowlist, restrictions on redirects and private addresses, and a maximum response size.
 - Logs: correlation/trace ID, without tokens, bank data, secrets, or unnecessary PII.
