@@ -56,7 +56,8 @@ public class AdminStockResource {
     @GetMapping("/{productId}/movements")
     public MovementPageResponse movements(@PathVariable UUID productId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid page or size");
+        if (page < 0 || page > AdminStockService.MAX_MOVEMENT_PAGE || size < 1 || size > 100)
+            throw new IllegalArgumentException("Invalid page or size");
         var result = service.movements(productId, page, size);
         return new MovementPageResponse(result.items().stream().map(MovementResponse::from).toList(),
                 result.page(), result.size(), result.totalElements());

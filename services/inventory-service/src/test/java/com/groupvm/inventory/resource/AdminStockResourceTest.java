@@ -161,6 +161,9 @@ class AdminStockResourceTest {
         mvc.perform(get("/api/v1/admin/stock/{productId}/movements?page=-1", productId)
                         .header("Authorization", "Bearer valid"))
                 .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/admin/stock/{productId}/movements?page=1001", productId)
+                        .header("Authorization", "Bearer valid"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

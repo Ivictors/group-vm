@@ -45,7 +45,7 @@ class CatalogCredentialsTest {
     @Test
     void managerObtainsClientCredentialsTokenAndCachesIt() {
         var manager = new CatalogOAuthConfiguration().catalogAuthorizedClientManager(
-                tokenUri(), "inventory-service", "local-test-secret", 1000, 500);
+                tokenUri(), "inventory-service", "local-test-secret", 1000, 500, true);
         var request = OAuth2AuthorizeRequest.withClientRegistrationId("catalog")
                 .principal("inventory-service").build();
         var authorized = manager.authorize(request);
@@ -61,7 +61,7 @@ class CatalogCredentialsTest {
     void tokenEndpointTimeoutFailsClosed() {
         delayMillis.set(1500);
         var manager = new CatalogOAuthConfiguration().catalogAuthorizedClientManager(
-                tokenUri(), "inventory-service", "local-test-secret", 1000, 500);
+                tokenUri(), "inventory-service", "local-test-secret", 1000, 500, true);
         var failure = assertThrows(RuntimeException.class, () -> manager.authorize(OAuth2AuthorizeRequest
                 .withClientRegistrationId("catalog").principal("inventory-service").build()));
         Throwable cause = failure;
@@ -75,4 +75,12 @@ class CatalogCredentialsTest {
     }
 
     private String tokenUri() { return "http://127.0.0.1:" + server.getAddress().getPort() + "/token"; }
+
+    @Test
+    void rejectsPlaintextTokenEndpointUnlessExplicitlyAllowed() {
+        assertThrows(IllegalArgumentException.class, () -> new CatalogOAuthConfiguration()
+                .catalogAuthorizedClientManager(tokenUri(), "inventory-service", "local-test-secret", 1000, 500, false));
+        assertNotNull(new CatalogOAuthConfiguration().catalogAuthorizedClientManager(
+                "https://identity.example.test/token", "inventory-service", "local-test-secret", 1000, 500, false));
+    }
 }

@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -61,11 +62,19 @@ class CatalogProductClientTest {
                 Instant.now().minusSeconds(10), Instant.now().plusSeconds(300));
         when(credentials.authorize(any())).thenReturn(new OAuth2AuthorizedClient(registration, "inventory-service", token));
         client = new CatalogProductClient("http://127.0.0.1:" + server.getAddress().getPort(),
-                credentials, 1000, 500);
+                credentials, 1000, 500, true);
         body.set(json("DRAFT"));
     }
 
     @AfterEach void stop() { server.stop(0); }
+
+    @Test
+    void rejectsPlaintextCatalogEndpointUnlessExplicitlyAllowed() {
+        assertThrows(IllegalArgumentException.class, () -> new CatalogProductClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), credentials, 1000, 500, false));
+        assertNotNull(new CatalogProductClient(
+                "https://catalog.example.test", credentials, 1000, 500, false));
+    }
 
     @Test
     void acceptsOnlyMatchingDraftAndActiveAndUsesServiceBearer() {

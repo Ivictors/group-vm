@@ -28,11 +28,12 @@ public class CatalogProductClient {
     public CatalogProductClient(@Value("${inventory.catalog.base-url}") String baseUrl,
             OAuth2AuthorizedClientManager credentials,
             @Value("${inventory.catalog.connect-timeout-ms:1000}") int connectTimeoutMs,
-            @Value("${inventory.catalog.read-timeout-ms:2000}") int readTimeoutMs) {
+            @Value("${inventory.catalog.read-timeout-ms:2000}") int readTimeoutMs,
+            @Value("${inventory.catalog.allow-insecure-http:false}") boolean allowInsecureHttp) {
         URI uri = URI.create(baseUrl);
         if (!uri.isAbsolute() || uri.getHost() == null || uri.getUserInfo() != null
                 || uri.getQuery() != null || uri.getFragment() != null || !uri.getPath().isEmpty()
-                || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
+                || !("https".equals(uri.getScheme()) || (allowInsecureHttp && "http".equals(uri.getScheme())))
                 || connectTimeoutMs < 1 || readTimeoutMs < 1) {
             throw new IllegalArgumentException("Invalid configured catalog endpoint or timeout");
         }

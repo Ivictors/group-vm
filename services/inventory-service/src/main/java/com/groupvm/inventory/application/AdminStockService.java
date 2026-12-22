@@ -11,6 +11,7 @@ import java.util.List;
 
 @Service
 public class AdminStockService {
+    public static final int MAX_MOVEMENT_PAGE = 1000;
     private final StockService stock;
     private final StockRepository repository;
     private final CatalogProductClient catalog;
@@ -40,7 +41,8 @@ public class AdminStockService {
     }
 
     public MovementPage movements(UUID productId, int page, int size) {
-        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid page or size");
+        if (page < 0 || page > MAX_MOVEMENT_PAGE || size < 1 || size > 100)
+            throw new IllegalArgumentException("Invalid page or size");
         get(productId);
         return new MovementPage(repository.movements(productId, page, size), page, size,
                 repository.movementCount(productId));

@@ -35,7 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "inventory.catalog.base-url=http://127.0.0.1:9",
         "inventory.catalog.token-uri=http://127.0.0.1:9/token",
         "inventory.catalog.client-id=integration-test",
-        "inventory.catalog.client-secret=integration-test-only"
+        "inventory.catalog.client-secret=integration-test-only",
+        "inventory.catalog.allow-insecure-http=true"
 })
 class StockPersistenceIntegrationTest {
     @Autowired StockService stockService;

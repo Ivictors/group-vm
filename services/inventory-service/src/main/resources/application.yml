@@ -35,6 +35,7 @@ management:
 inventory:
   adjustment-key-retention-hours: ${INVENTORY_ADJUSTMENT_KEY_RETENTION_HOURS:24}
   catalog:
+    allow-insecure-http: ${INVENTORY_CATALOG_ALLOW_INSECURE_HTTP:false}
     base-url: ${INVENTORY_CATALOG_BASE_URL}
     token-uri: ${INVENTORY_CATALOG_TOKEN_URI}
     client-id: ${INVENTORY_CATALOG_CLIENT_ID}

@@ -58,4 +58,10 @@ class AdminStockServiceTest {
             verifyNoInteractions(stock);
         }
     }
+
+    @Test
+    void rejectsExcessiveMovementPageBeforeQueryingStock() {
+        assertThrows(IllegalArgumentException.class, () -> service.movements(productId, 1001, 100));
+        verifyNoInteractions(repository);
+    }
 }

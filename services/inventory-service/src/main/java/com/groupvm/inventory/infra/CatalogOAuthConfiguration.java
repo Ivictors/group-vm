@@ -29,11 +29,12 @@ public class CatalogOAuthConfiguration {
             @Value("${inventory.catalog.client-id}") String clientId,
             @Value("${inventory.catalog.client-secret}") String clientSecret,
             @Value("${inventory.catalog.token-connect-timeout-ms:1000}") int connectTimeoutMs,
-            @Value("${inventory.catalog.token-read-timeout-ms:2000}") int readTimeoutMs) {
+            @Value("${inventory.catalog.token-read-timeout-ms:2000}") int readTimeoutMs,
+            @Value("${inventory.catalog.allow-insecure-http:false}") boolean allowInsecureHttp) {
         URI uri = URI.create(tokenUri);
         if (!uri.isAbsolute() || uri.getHost() == null || uri.getUserInfo() != null
                 || uri.getQuery() != null || uri.getFragment() != null
-                || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
+                || !("https".equals(uri.getScheme()) || (allowInsecureHttp && "http".equals(uri.getScheme())))
                 || clientId.isBlank() || clientSecret.isBlank() || connectTimeoutMs < 1 || readTimeoutMs < 1) {
             throw new IllegalArgumentException("Invalid catalog service credential configuration");
         }
