@@ -4,6 +4,7 @@ import com.groupvm.inventory.application.RegistrationConflictException;
 import com.groupvm.inventory.application.IdempotencyConflictException;
 import com.groupvm.inventory.application.StockService;
 import com.groupvm.inventory.domain.Stock;
+import com.groupvm.inventory.domain.StockMovement;
 import com.groupvm.inventory.infra.StockRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,9 +13,11 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.UUID;
+import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +29,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @ActiveProfiles("integration")
+@TestPropertySource(properties = {
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://identity.example.test/realms/inventory",
+        "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=http://127.0.0.1:9/jwks",
+        "inventory.catalog.base-url=http://127.0.0.1:9",
+        "inventory.catalog.token-uri=http://127.0.0.1:9/token",
+        "inventory.catalog.client-id=integration-test",
+        "inventory.catalog.client-secret=integration-test-only",
+        "inventory.catalog.allow-insecure-http=true"
+})
 class StockPersistenceIntegrationTest {
     @Autowired StockService stockService;
     @Autowired StockRepository stocks;
@@ -202,6 +214,19 @@ class StockPersistenceIntegrationTest {
         }
         assertEquals(1, stocks.find(id).orElseThrow().available());
         assertEquals(2L, count("stock_movements", id));
+    }
+
+    @Test
+    void movementPagesHaveStableNewestFirstOrderAndTotal() {
+        UUID id = UUID.randomUUID();
+        stockService.register(id, 5, "admin-a");
+        Instant later = Instant.now().plusSeconds(60);
+        stocks.insertMovement(StockMovement.adjustment(id, 1, "count-a", "admin-a", later));
+        stocks.insertMovement(StockMovement.adjustment(id, -1, "count-b", "admin-a", later.plusSeconds(1)));
+        assertEquals(3L, stocks.movementCount(id));
+        assertEquals("count-b", stocks.movements(id, 0, 1).get(0).reason());
+        assertEquals("count-a", stocks.movements(id, 1, 1).get(0).reason());
+        assertEquals(0, stocks.movements(id, 3, 1).size());
     }
 
     private boolean adjustAfter(CountDownLatch start, UUID id) throws InterruptedException {

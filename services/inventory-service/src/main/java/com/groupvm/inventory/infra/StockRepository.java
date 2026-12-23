@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 @Repository
@@ -56,6 +57,22 @@ public class StockRepository {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """, movement.id(), movement.productId(), movement.type().name(), movement.quantity(),
                 movement.actor(), movement.reason(), movement.reservationId(), Timestamp.from(movement.occurredAt()));
+    }
+
+    public List<StockMovement> movements(UUID productId, int page, int size) {
+        return jdbc.query("""
+                SELECT id, product_id, type, quantity, actor, reason, reservation_id, occurred_at
+                FROM stock_movements WHERE product_id = ?
+                ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?
+                """, (rs, row) -> new StockMovement(rs.getObject("id", UUID.class),
+                rs.getObject("product_id", UUID.class), StockMovement.Type.valueOf(rs.getString("type")),
+                rs.getLong("quantity"), rs.getString("actor"), rs.getString("reason"),
+                rs.getObject("reservation_id", UUID.class), rs.getTimestamp("occurred_at").toInstant()),
+                productId, size, (long) page * size);
+    }
+
+    public long movementCount(UUID productId) {
+        return jdbc.queryForObject("SELECT count(*) FROM stock_movements WHERE product_id = ?", Long.class, productId);
     }
 
     public Optional<AdjustmentRecord> findAdjustment(UUID key, String actor) {

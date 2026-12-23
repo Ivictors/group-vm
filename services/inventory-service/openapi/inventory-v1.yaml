@@ -12,7 +12,7 @@ info:
     before availability or reservation decisions, including if scheduled
     cleanup is delayed. Every response carries a
     server-generated X-Correlation-ID; Problem responses also contain
-    correlationId. This is a contract, not an implemented service.
+    correlationId. Operations are implemented incrementally by issue.
 servers:
   - url: /
 security:
@@ -349,7 +349,7 @@ components:
     Page:
       name: page
       in: query
-      schema: {type: integer, minimum: 0, default: 0}
+      schema: {type: integer, minimum: 0, maximum: 1000, default: 0}
     Size:
       name: size
       in: query

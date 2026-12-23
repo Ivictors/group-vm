@@ -22,7 +22,7 @@ public record Stock(UUID productId, long initialQuantity, long onHand, long rese
     public Stock adjust(long delta) {
         if (delta == 0) throw new IllegalArgumentException("Adjustment delta must not be zero");
         long updated = Math.addExact(onHand, delta);
-        if (updated < reserved) throw new IllegalArgumentException("Adjustment would consume reserved stock");
+        if (updated < reserved) throw new InsufficientUnreservedStockException();
         return new Stock(productId, initialQuantity, updated, reserved, Math.addExact(version, 1));
     }
 }
